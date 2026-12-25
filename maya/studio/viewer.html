@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maya Artifacts Studio</title>
+  <style>
+    :root {
+      --bg: #0c0f14;
+      --panel: #141922;
+      --panel-2: #1b2230;
+      --border: #283142;
+      --text: #e6ebf5;
+      --muted: #8c98ad;
+      --accent: #7aa2f7;
+      --ok: #7ee787;
+      --warn: #f2cc60;
+      --err: #ff7b72;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      flex-wrap: wrap;
+    }
+    .left, .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--panel-2);
+      color: var(--accent);
+      font-weight: 600;
+      text-transform: uppercase;
+      font-size: 11px;
+      border: 1px solid var(--border);
+    }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); }
+    button.active { background: #263552; border-color: var(--accent); color: #fff; }
+    .status { font-size: 12px; color: var(--ok); }
+    .workspace { flex: 1; display: flex; min-height: 0; }
+    aside {
+      width: 250px;
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    aside.hidden { display: none; }
+    .aside-head {
+      padding: 10px 12px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+    .history { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+    .item {
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      padding: 8px;
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .item:hover { background: var(--panel-2); }
+    .item.selected { background: var(--panel-2); border-color: var(--accent); }
+    .item-title { font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item-meta { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+    .stage { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .panes { flex: 1; display: grid; grid-template-columns: 1fr; min-height: 0; }
+    .panes.split { grid-template-columns: 1fr 1fr; }
+    .preview-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      background: #10141c;
+      overflow: auto;
+      padding: 0;
+    }
+    .preview-wrap.mobile { padding: 14px; }
+    iframe {
+      width: 100%;
+      height: 100%;
+      border: none;
+      background: #ffffff;
+    }
+    .preview-wrap.mobile iframe {
+      max-width: 412px;
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+    }
+    pre.code {
+      display: none;
+      margin: 0;
+      padding: 14px;
+      overflow: auto;
+      background: #0b0e14;
+      color: #d6deeb;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      border-left: 1px solid var(--border);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .panes.code-only iframe, .panes.code-only .preview-wrap { display: none; }
+    .panes.code-only pre.code, .panes.split pre.code { display: block; }
+    .console {
+      height: 140px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+    .console.collapsed { height: 32px; }
+    .console-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 12px;
+      font-size: 11px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+    .console-log {
+      flex: 1;
+      overflow: auto;
+      padding: 8px 12px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .log-err { color: var(--err); }
+    .log-warn { color: var(--warn); }
+    .log-info { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="left">
+      <button id="toggleHistory" class="active">History</button>
+      <strong id="title">Maya Artifact</strong>
+      <span class="badge" id="kind">html</span>
+    </div>
+    <div class="controls">
+      <button id="modePreview" class="active">Preview</button>
+      <button id="modeSplit">Split</button>
+      <button id="modeCode">Code</button>
+      <button id="viewportBtn">Desktop</button>
+      <button id="copyBtn">Copy</button>
+      <button id="downloadBtn">Download</button>
+      <span class="status" id="status">Connecting...</span>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside id="historySidebar">
+      <div class="aside-head">Saved Artifacts</div>
+      <div class="history" id="historyList"></div>
+    </aside>
+
+    <div class="stage">
+      <div class="panes" id="panes">
+        <div class="preview-wrap" id="previewWrap">
+          <iframe id="preview" sandbox="allow-scripts"></iframe>
+        </div>
+        <pre class="code" id="codeView"></pre>
+      </div>
+      <div class="console collapsed" id="consoleDrawer">
+        <div class="console-bar">
+          <span id="consoleSummary">Console (0)</span>
+          <div>
+            <button id="toggleConsole">Expand</button>
+            <button id="clearConsole">Clear</button>
+          </div>
+        </div>
+        <div class="console-log" id="consoleLog"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const frame = document.getElementById("preview");
+    const previewWrap = document.getElementById("previewWrap");
+    const panes = document.getElementById("panes");
+    const codeView = document.getElementById("codeView");
+    const titleEl = document.getElementById("title");
+    const kindEl = document.getElementById("kind");
+    const statusEl = document.getElementById("status");
+    const historySidebar = document.getElementById("historySidebar");
+    const historyList = document.getElementById("historyList");
+    const consoleDrawer = document.getElementById("consoleDrawer");
+    const consoleLog = document.getElementById("consoleLog");
+    const consoleSummary = document.getElementById("consoleSummary");
+
+    let currentArtifact = null;
+    let logCount = 0;
+    let mobileViewport = false;
+
+    function addLog(level, text) {
+      logCount += 1;
+      consoleSummary.textContent = `Console (${logCount})`;
+      const div = document.createElement("div");
+      div.className = `log-${level}`;
+      div.textContent = `[${level}] ${text}`;
+      consoleLog.appendChild(div);
+      consoleLog.scrollTop = consoleLog.scrollHeight;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    const BRIDGE_SCRIPT = `<script>
+      (function() {
+        const send = (level, args) => {
+          try {
+            parent.postMessage({ __maya_log: true, level, text: args.map(a => typeof a === "object" ? JSON.stringify(a) : String(a)).join(" ") }, "*");
+          } catch (_) {}
+        };
+        const origErr = console.error.bind(console);
+        const origWarn = console.warn.bind(console);
+        console.error = (...a) => { origErr(...a); send("err", a); };
+        console.warn = (...a) => { origWarn(...a); send("warn", a); };
+        window.addEventListener("error", e => send("err", [e.message || "Error"]));
+        window.addEventListener("unhandledrejection", e => send("err", [e.reason || "Unhandled rejection"]));
+      })();
+    <\/script>`;
+
+    function wrapArtifact(artifact) {
+      const { kind = "html", code = "" } = artifact;
+      if (kind === "svg") {
+        return `<!DOCTYPE html><html><body style="margin:0;display:grid;place-items:center;min-height:100vh;background:#111;">${BRIDGE_SCRIPT}${code}</body></html>`;
+      }
+      if (kind === "markdown") {
+        return `<!DOCTYPE html><html><body style="margin:0;padding:24px;font-family:system-ui,sans-serif;line-height:1.6;color:#111;max-width:860px;">${BRIDGE_SCRIPT}<pre style="white-space:pre-wrap;font-family:inherit;">${escapeHtml(code)}</pre></body></html>`;
+      }
+      if (kind === "react") {
+        return `<!DOCTYPE html><html><head><meta charset="UTF-8" />
+          <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"><\/script>
+          <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"><\/script>
+          <script src="https://unpkg.com/@babel/standalone/babel.min.js"><\/script>
+        </head><body style="margin:0;font-family:system-ui,sans-serif;">${BRIDGE_SCRIPT}
+          <div id="root"></div>
+          <script type="text/babel">
+            try { ${code} } catch (err) {
+              document.getElementById("root").innerHTML = '<pre style="color:#b91c1c;padding:16px;">' + String(err) + '</pre>';
+            }
+          <\/script>
+        </body></html>`;
+      }
+      if (code.includes("<body")) {
+        return code.replace(/<body([^>]*)>/i, `<body$1>${BRIDGE_SCRIPT}`);
+      }
+      return `<!DOCTYPE html><html><body>${BRIDGE_SCRIPT}${code}</body></html>`;
+    }
+
+    function render(artifact) {
+      if (!artifact || !artifact.code) return;
+      currentArtifact = artifact;
+      titleEl.textContent = artifact.title || "Maya Artifact";
+      kindEl.textContent = artifact.kind || "html";
+      codeView.textContent = artifact.code || "";
+      if (artifact.kind !== "python" && panes.classList.contains("code-only")) setMode("preview");
+      if (artifact.kind === "python") {
+        setMode("code");
+        frame.srcdoc = "";
+      } else {
+        frame.srcdoc = wrapArtifact(artifact);
+      }
+      refreshHistory();
+    }
+
+    function setMode(mode) {
+      panes.classList.remove("split", "code-only");
+      document.getElementById("modePreview").classList.toggle("active", mode === "preview");
+      document.getElementById("modeSplit").classList.toggle("active", mode === "split");
+      document.getElementById("modeCode").classList.toggle("active", mode === "code");
+      if (mode === "split") panes.classList.add("split");
+      if (mode === "code") panes.classList.add("code-only");
+    }
+
+    async function refreshHistory() {
+      try {
+        const res = await fetch("/artifacts?limit=40");
+        const data = await res.json();
+        const items = data.artifacts || [];
+        historyList.innerHTML = "";
+        for (const item of items) {
+          const btn = document.createElement("button");
+          btn.className = "item" + (currentArtifact && currentArtifact.id === item.id ? " selected" : "");
+          btn.innerHTML = `<span class="item-title">${escapeHtml(item.title || item.id)}</span><span class="item-meta">${escapeHtml(item.kind || "file")}</span>`;
+          btn.onclick = async () => {
+            const r = await fetch(`/artifact/${encodeURIComponent(item.id)}`);
+            if (r.ok) render(await r.json());
+          };
+          historyList.appendChild(btn);
+        }
+      } catch (_) {}
+    }
+
+    window.addEventListener("message", (ev) => {
+      const d = ev.data;
+      if (d && d.__maya_log) addLog(d.level || "info", d.text || "");
+    });
+
+    document.getElementById("toggleHistory").onclick = (e) => {
+      historySidebar.classList.toggle("hidden");
+      e.target.classList.toggle("active");
+    };
+    document.getElementById("modePreview").onclick = () => setMode("preview");
+    document.getElementById("modeSplit").onclick = () => setMode("split");
+    document.getElementById("modeCode").onclick = () => setMode("code");
+    document.getElementById("viewportBtn").onclick = (e) => {
+      mobileViewport = !mobileViewport;
+      previewWrap.classList.toggle("mobile", mobileViewport);
+      e.target.textContent = mobileViewport ? "Mobile" : "Desktop";
+    };
+    document.getElementById("toggleConsole").onclick = (e) => {
+      const collapsed = consoleDrawer.classList.toggle("collapsed");
+      e.target.textContent = collapsed ? "Expand" : "Collapse";
+    };
+    document.getElementById("clearConsole").onclick = () => {
+      consoleLog.innerHTML = "";
+      logCount = 0;
+      consoleSummary.textContent = "Console (0)";
+    };
+    document.getElementById("copyBtn").onclick = async () => {
+      if (!currentArtifact?.code) return;
+      try { await navigator.clipboard.writeText(currentArtifact.code); addLog("info", "Copied code to clipboard."); } catch (_) {}
+    };
+    document.getElementById("downloadBtn").onclick = () => {
+      if (!currentArtifact?.code) return;
+      const ext = currentArtifact.kind === "react" ? "jsx" : currentArtifact.kind === "svg" ? "svg" : currentArtifact.kind === "markdown" ? "md" : currentArtifact.kind === "python" ? "py" : "html";
+      const blob = new Blob([currentArtifact.code], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${currentArtifact.id || "artifact"}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+
+    fetch("/latest").then(r => r.json()).then(render).catch(() => {});
+    refreshHistory();
+
+    const es = new EventSource("/events");
+    es.onmessage = (ev) => {
+      try { render(JSON.parse(ev.data)); } catch (_) {}
+    };
+    es.onopen = () => { statusEl.textContent = "Live"; statusEl.style.color = "var(--ok)"; };
+    es.onerror = () => { statusEl.textContent = "Reconnecting..."; statusEl.style.color = "var(--warn)"; };
+  </script>
+</body>
+</html>
