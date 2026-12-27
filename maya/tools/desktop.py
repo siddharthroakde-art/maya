@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import platform
+import re
 import subprocess
 
 from ..registry import A, I, S, Tool, stricter
@@ -11,7 +12,8 @@ from ..safety import ALLOW, CONFIRM, canonical_hotkey, normalize_key
 SPECIAL_KEYS = {"enter", "space", "tab", "shift", "ctrl", "alt", "esc", "backspace", "delete", "up", "down",
                 "left", "right", "caps_lock", "win", "home", "end", "page_up", "page_down",
                 *(f"f{i}" for i in range(1, 13))}
-TERMINAL_HINTS = ("command prompt", "cmd.exe", "powershell", "terminal", "windows terminal", "run", "bash", "konsole")
+TERMINAL_HINTS = ("command prompt", "cmd.exe", "powershell", "terminal", "windows terminal", "run", "bash", "konsole", "iterm")
+SHELL_PROMPT = re.compile(r"[\w.-]+@[\w.-]+:")  # Linux terminals: "user@laptop: ~"
 RISKY_HOTKEYS = {"alt+f4", "ctrl+w", "ctrl+q", "win+q", "win+r", "win+x", "shift+delete", "ctrl+shift+delete",
                  "ctrl+enter", "ctrl+shift+esc", "win+l"}
 SAFE_PLAIN = {"ctrl+c", "ctrl+a", "ctrl+s", "ctrl+z", "ctrl+y", "ctrl+f", "ctrl+t", "ctrl+tab", "alt+tab",
@@ -51,12 +53,17 @@ def enter_is_risky(title: str) -> bool:
     return in_terminal(title) or in_chat(title) or not any(h in title.lower() for h in ENTER_SAFE)
 
 
+def type_is_safe(title: str) -> bool:
+    """Only known editors, browsers and chat apps take text without asking."""
+    return not in_terminal(title) and any(h in title.lower() for h in (*ENTER_SAFE, *CHAT_HINTS, "textedit"))
+
+
 def in_terminal(title: str) -> bool:
     """Unknown window counts as a terminal: better to ask than to run a command by accident."""
     t = title.lower().strip()
     if not t:
         return True
-    return t in ("run", "search", "start") or any(h in t for h in TERMINAL_HINTS if h != "run")
+    return t in ("run", "search", "start") or bool(SHELL_PROMPT.search(t)) or any(h in t for h in TERMINAL_HINTS if h != "run")
 
 
 class Desktop:
@@ -205,7 +212,7 @@ def build(desktop: Desktop, memory) -> list[Tool]:
 
     def type_risk(args):
         title = desktop.window()
-        if in_terminal(title):
+        if not type_is_safe(title):
             return CONFIRM, f"Type into a terminal or unknown window ('{title or '?'}')"
         if "\n" in args["text"] or "\r" in args["text"]:
             return CONFIRM, f"Type text that presses Enter in '{title}'"
@@ -224,13 +231,13 @@ def build(desktop: Desktop, memory) -> list[Tool]:
         Tool("move_cursor", "Move the mouse to x,y or in a direction.", desktop.move,
              {"x": I(), "y": I(), "direction": S(), "distance": I()}, hands=True),
         Tool("mouse_click", "Click: left, right or double. Optional x,y.", desktop.click,
-             {"button": S(), "x": I(), "y": I()}, risk=click_risk, hands=True),
+             {"button": S(), "x": I(), "y": I()}, risk=click_risk, hands=True, window=desktop.window),
         Tool("scroll_cursor", "Scroll up or down.", desktop.scroll, {"direction": S(), "amount": I()}, ("direction",), hands=True),
-        Tool("type_text", "Type text into the focused window.", desktop.type_text, {"text": S()}, ("text",), risk=type_risk, hands=True),
-        Tool("press_key", "Press one key, e.g. enter, esc, f5.", desktop.press, {"key": S()}, ("key",), risk=press_risk, hands=True),
+        Tool("type_text", "Type text into the focused window.", desktop.type_text, {"text": S()}, ("text",), risk=type_risk, hands=True, window=desktop.window),
+        Tool("press_key", "Press one key, e.g. enter, esc, f5.", desktop.press, {"key": S()}, ("key",), risk=press_risk, hands=True, window=desktop.window),
         Tool("press_hotkey", "Press a key combination, e.g. ['ctrl','c'].", desktop.hotkey, {"keys": A()}, ("keys",),
-             risk=hotkey_risk, hands=True),
+             risk=hotkey_risk, hands=True, window=desktop.window),
         Tool("control_volume", "Volume up, down or mute.", desktop.volume, {"action": S()}, ("action",)),
         Tool("swipe_gesture", "Drag across the screen centre.", desktop.swipe, {"direction": S(), "distance": I()},
-             ("direction",), risk=lambda a: rule("desktop", "swipe_gesture"), hands=True),
+             ("direction",), risk=lambda a: rule("desktop", "swipe_gesture"), hands=True, window=desktop.window),
     ]

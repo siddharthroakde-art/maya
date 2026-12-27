@@ -8,7 +8,7 @@ import re
 from ..brain import parse_json
 from ..registry import B, S, Tool
 from ..safety import ALLOW, CONFIRM
-from .desktop import in_chat, in_terminal
+from .desktop import in_chat, type_is_safe
 
 DANGEROUS = re.compile(r"\b(delete|remove|send|submit|pay|buy|order|purchase|format|shut ?down|restart|"
                        r"uninstall|reset|post|publish|share|transfer|confirm|allow|accept|install|run|yes|ok)\b|"
@@ -63,8 +63,8 @@ def build(brain, desktop, grab=grab_screen) -> list[Tool]:
             return clicked
         # now the real window is known: don't type into a terminal the user never agreed to
         if type_risk({"target": target, "text": text, "press_enter": press_enter})[0] == ALLOW \
-                and in_terminal(desktop.window()):
-            return {"error": "That is a terminal. Use type_text, which asks the user first."}
+                and not type_is_safe(desktop.window()):
+            return {"error": "That window may be a terminal. Use type_text, which asks the user first."}
         await desktop.type_text(text)
         if press_enter:
             desktop.press("enter")
@@ -89,7 +89,7 @@ def build(brain, desktop, grab=grab_screen) -> list[Tool]:
         Tool("look_at_screen", "Take a screenshot and answer a question about it. Only when the user asks you to look.",
              look_at_screen, {"question": S()}, background=True, hands=True, reads_outside=True),
         Tool("click_target", "Find a button or item on screen by description and click it.", click_target,
-             {"target": S(), "button": S()}, ("target",), risk=click_risk, hands=True),
+             {"target": S(), "button": S()}, ("target",), risk=click_risk, hands=True, window=desktop.window),
         Tool("type_at_target", "Find an input box on screen, click it and type.", type_at_target,
-             {"target": S(), "text": S(), "press_enter": B()}, ("target", "text"), risk=type_risk, hands=True),
+             {"target": S(), "text": S(), "press_enter": B()}, ("target", "text"), risk=type_risk, hands=True, window=desktop.window),
     ]

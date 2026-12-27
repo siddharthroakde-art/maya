@@ -12,6 +12,8 @@ from .safety import ALLOW, CONFIRM, DENY, canonical_hotkey
 
 _SECRET_KEY = re.compile(r"(api[_ -]?key|token|password|passwd|secret|otp|\bpin\b|cvv|card[_ -]?number)", re.I)
 _SECRET_VALUE = re.compile(r"(AIza[\w-]{20,}|AQ\.[\w-]{20,}|sk-[\w-]{16,}|tvly-[\w-]{16,}|gh[pousr]_\w{20,}|\b\d{13,19}\b)")
+# "password is x", "pin: 1234" inside free text such as routine steps
+_SECRET_PHRASE = re.compile(r"\b(password|passwd|pin|otp|cvv|secret|token|api[ -]?key)\b\s*(is\b|hai\b|:|=)\s*\S+", re.I)
 _KEY_SYNONYMS = {"name": "user_name", "preferred_name": "user_name"}
 
 
@@ -25,7 +27,7 @@ def norm_key(key: str) -> str:
 
 
 def looks_secret(*texts: str) -> bool:
-    return bool(_SECRET_KEY.search(texts[0] or "")) or any(_SECRET_VALUE.search(t or "") for t in texts)
+    return bool(_SECRET_KEY.search((texts[0] or "").replace("_", " "))) or any(_SECRET_VALUE.search(t or "") for t in texts)
 
 
 class Memory:
@@ -81,13 +83,28 @@ class Memory:
         return {"saved": True, "key": key, "value": val}
 
     def forget(self, query: str) -> dict:
-        q = f"%{query.strip().lower()}%"
-        if len(q) < 5:
+        text = query.strip().lower()
+        if len(text) < 3:
             return {"error": "Be more specific about what to forget."}
+
+        def like(value: str) -> str:  # _ and % are ordinary characters here, not wildcards
+            return "%" + re.sub(r"([\\%_])", r"\\\1", value) + "%"
+
+        q, k = like(text), like(norm_key(text))
+
+        def match(*columns: str) -> str:
+            return " OR ".join(f"lower({col}) LIKE ? ESCAPE '\\' OR lower({col}) LIKE ? ESCAPE '\\'" for col in columns)
+
+        counts = {}
         with self.db() as c:
-            n = c.execute("DELETE FROM user_facts WHERE lower(fact_key) LIKE ? OR lower(fact_value) LIKE ?", (q, q)).rowcount
-            m = c.execute("DELETE FROM interactions WHERE lower(topic) LIKE ? OR lower(summary) LIKE ?", (q, q)).rowcount
-        return {"forgotten_facts": n, "forgotten_conversations": m}
+            for label, table, columns in (
+                    ("forgotten_facts", "user_facts", ("fact_key", "fact_value")),
+                    ("forgotten_conversations", "interactions", ("topic", "summary")),
+                    ("forgotten_routines", "workflows", ("name", "trigger_hint", "steps_json", "notes")),
+                    ("forgotten_reminders", "reminders", ("text",))):
+                counts[label] = c.execute(f"DELETE FROM {table} WHERE {match(*columns)}",
+                                          (q, k) * len(columns)).rowcount
+        return counts
 
     def add_interaction(self, topic: str, summary: str, mood: str = "") -> dict:
         if self.private:
@@ -104,6 +121,9 @@ class Memory:
         if self.private:
             return {"skipped": "Private mode is on; nothing was saved."}
         key = norm_key(name)
+        texts = [name, trigger_hint, notes, *map(str, steps)]
+        if looks_secret("", *texts) or any(_SECRET_PHRASE.search(t.replace("_", " ")) for t in texts):
+            return {"error": "That routine seems to contain a password or key. I don't store secrets."}
         with self.db() as c:
             c.execute("INSERT OR REPLACE INTO workflows VALUES (?,?,?,?,?)",
                       (key, trigger_hint.strip(), json.dumps([str(s) for s in steps], ensure_ascii=False),

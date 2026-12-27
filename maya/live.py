@@ -182,7 +182,7 @@ class LiveSession:
             self.maya.gate.maya_spoke()
             self._end_user_line()
             self.say(said.text, end="", flush=True)
-            self.transcript.append(said.text)
+            self._record(said.text)
         turn = content.model_turn
         for part in (turn.parts if turn and turn.parts else []):
             data = getattr(part, "inline_data", None)
@@ -196,8 +196,12 @@ class LiveSession:
     def _end_user_line(self) -> None:
         if self._user_line.strip():
             self.say(f"\nYou: {self._user_line.strip()}\nMaya: ", end="")
-            self.transcript.append(f"\nUser: {self._user_line.strip()}\nMaya: ")
+            self._record(f"\nUser: {self._user_line.strip()}\nMaya: ")
         self._user_line = ""
+
+    def _record(self, text: str) -> None:
+        if not self.maya.memory.private:  # private talk never reaches the exit summary
+            self.transcript.append(text)
 
     async def run_tool(self, session, fc) -> None:
         args = dict(fc.args or {})
@@ -301,7 +305,7 @@ class LiveSession:
             self.say("Mic on" if self.mic_on else "Mic muted")
         else:
             gate.hear(line)
-            self.transcript.append(f"\nUser: {line}\nMaya: ")
+            self._record(f"\nUser: {line}\nMaya: ")
             self.outbox.put_nowait(line)
 
     def start_keyboard(self) -> None:
@@ -326,10 +330,14 @@ class LiveSession:
                 self.outbox.put_nowait(text)
 
     async def reminder_loop(self) -> None:
+        unspoken: list[str] = []
         while True:
+            for text in self.maya.reminders.pop_due():
+                self.say(f"\n[REMINDER] {text}")  # shown even while disconnected
+                unspoken.append(text)
             if self.session and not self.speaking:
-                for text in self.maya.reminders.pop_due():
-                    self.say(f"\n[REMINDER] {text}")
+                while unspoken:
+                    text = unspoken.pop(0)
                     self.outbox.put_nowait(f"[Reminder due now] Tell the user warmly: {text}")
             await asyncio.sleep(1)
 

@@ -57,6 +57,7 @@ class Pending:
     asked: bool = False   # Maya has spoken since the request
     armed: bool = False   # ...and finished, so what comes next is a reply
     code: str = ""        # shown only on the console, never given to the model
+    window: str = ""      # focused window when the question was asked
 
 
 class ConfirmationGate:
@@ -74,12 +75,12 @@ class ConfirmationGate:
             self._pending = None
         return self._pending
 
-    def request(self, tool: str, args: dict[str, Any], summary: str) -> Pending | None:
+    def request(self, tool: str, args: dict[str, Any], summary: str, window: str = "") -> Pending | None:
         """None while another action is waiting, so a question can't be swapped under the user."""
         if self.pending:
             return None
         self._pending = Pending(secrets.token_hex(3), tool, dict(args), summary, self._clock(),
-                                code=str(1000 + secrets.randbelow(9000)))
+                                code=str(1000 + secrets.randbelow(9000)), window=window)
         return self._pending
 
     def hear(self, fragment: str) -> None:

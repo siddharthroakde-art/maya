@@ -111,13 +111,15 @@ class Apps:
             return self._index
         out: list[tuple[str, str, bool]] = []
         for base in self.roots:
+            found: list[tuple[str, str, bool]] = []  # each folder gets its own limit
             for root, dirs, files in os.walk(base):
                 dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
-                out += [(d, os.path.join(root, d), True) for d in dirs]
-                out += [(f, os.path.join(root, f), False) for f in files if not f.startswith(("~$", "."))]
-                if len(out) >= MAX_ITEMS:
+                found += [(d, os.path.join(root, d), True) for d in dirs]
+                found += [(f, os.path.join(root, f), False) for f in files if not f.startswith(("~$", "."))]
+                if len(found) >= MAX_ITEMS:
                     break
-        self._index, self._indexed_at = out[:MAX_ITEMS], time.monotonic()
+            out += found[:MAX_ITEMS]
+        self._index, self._indexed_at = out, time.monotonic()
         return self._index
 
     def _find(self, query: str, folder: bool):

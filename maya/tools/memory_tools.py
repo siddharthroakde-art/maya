@@ -28,7 +28,7 @@ def build(memory) -> list[Tool]:
              ("category", "fact_key", "fact_value"), persists=True),
         Tool("recall_memory", "Search saved facts, past talks, workflows and rules.", memory.recall,
              {"query": S(), "limit": I()}, planner=True),
-        Tool("forget_memory", "Delete saved facts and past talks matching some words, when the user asks.",
+        Tool("forget_memory", "Delete saved facts, past talks, routines and reminders matching some words, when the user asks.",
              memory.forget, {"query": S()}, ("query",),
              risk=lambda a: (CONFIRM, f"Permanently forget everything matching '{a['query']}'")),
         Tool("log_interaction", "Save a short summary of an important conversation.", memory.add_interaction,

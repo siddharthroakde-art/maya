@@ -32,6 +32,8 @@ While she runs you can type a message, `/yes CODE`, `/no`, `/mute` or `/quit`.
 
 - Before risky actions (running code, closing windows, typing in a terminal, pressing Enter in most windows, clicking in chat apps,
   forgetting memory) she asks. She needs a short "haan/yes" said **after** her question, or `/yes` plus the 4-digit code shown on screen.
+- After a yes, if another window is in front (typing `/yes` leaves the console there), click back into
+  the target window within 10 seconds, or the action is cancelled.
 - Move the mouse into a screen corner to stop mouse and keyboard control.
 - These checks reduce accidents. They are not a sandbox: approved Python runs with your full rights,
   and clicks outside chat apps are only checked by their description, if at all. Read the code on screen before saying yes.

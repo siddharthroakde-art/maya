@@ -33,6 +33,7 @@ class Tool:
     hands: bool = False        # touches the screen; frozen while an approval is waiting
     reads_outside: bool = False  # returns text someone else may have written
     persists: bool = False     # writes something that shapes future sessions
+    window: Callable[[], str] | None = None  # acts on the focused window: check it again after a yes
 
 
 def S(desc: str = "") -> dict:
@@ -61,6 +62,8 @@ class ToolRegistry:
         self.tools: dict[str, Tool] = {}
         self.log_path = log_path
         self.notify: Callable[[str], None] = print
+        self.focus_wait = 10.0  # seconds to click back into the target window after a yes
+        self.unknown_wait = 5.0
         self._act_lock = asyncio.Lock()
         self._outside_read_at = float("-inf")
         self.add(Tool("confirm_action",
@@ -117,12 +120,30 @@ class ToolRegistry:
             pending, why = self.gate.consume(clean["confirmation_id"])
             if not pending:
                 return {"error": why}
-            return await self._run(self.tools[pending.tool], pending.args, approved=True)
+            return await self._run(self.tools[pending.tool], pending.args, approved=True,
+                                   target=pending.window, typed=pending.decision == "yes")
         if tool.hands and self.gate.pending:
             return {"error": "An action is waiting for the user's yes or no. No screen or input control until then."}
         return await self._run(tool, clean, approved=False)
 
-    async def _run(self, tool: Tool, args: dict, approved: bool) -> dict:
+    async def _back_on_target(self, tool: Tool, target: str, typed: bool) -> bool:
+        """Typing /yes leaves the console in front, so wait for the window the user approved."""
+        if not target:  # window titles can't be read here
+            if typed:
+                self.notify(f"Click into the target window now. Running in {self.unknown_wait:g} seconds.")
+                await asyncio.sleep(self.unknown_wait)
+            return True
+        if tool.window() == target:
+            return True
+        self.notify(printable(f"Click back into '{target}' to run the approved action."))
+        end = time.monotonic() + self.focus_wait
+        while time.monotonic() < end:
+            await asyncio.sleep(0.2)
+            if tool.window() == target:
+                return True
+        return False
+
+    async def _run(self, tool: Tool, args: dict, approved: bool, target: str = "", typed: bool = False) -> dict:
         try:
             policy, reason = tool.risk(args) if tool.risk else (ALLOW, "")
             if tool.persists and policy == ALLOW and time.monotonic() - self._outside_read_at < 300:
@@ -134,7 +155,7 @@ class ToolRegistry:
             self._log(tool.name, args, "blocked")
             return {"blocked": True, "reason": reason}
         if policy == CONFIRM and not approved:
-            p = self.gate.request(tool.name, args, reason)
+            p = self.gate.request(tool.name, args, reason, tool.window() if tool.window else "")
             if not p:
                 return {"error": "Another action is still waiting. Get the user's yes or no for that one first "
                                  "(call confirm_action either way)."}
@@ -149,7 +170,10 @@ class ToolRegistry:
                 result = await self._call(tool, args)
             else:  # keyboard, mouse and file actions happen one at a time
                 async with self._act_lock:
-                    result = await self._call(tool, args)
+                    if approved and tool.window and not await self._back_on_target(tool, target, typed):
+                        result = {"error": f"Not run: '{target}' was not in front. Ask again if still wanted."}
+                    else:
+                        result = await self._call(tool, args)
         except Exception as exc:
             result = {"error": f"{tool.name} failed: {exc}"}
         if tool.reads_outside:

@@ -60,8 +60,10 @@ class Reminders:
                 out.append(r["text"])
                 step = REPEATS.get(r["repeat"])
                 if step:
+                    local = due.astimezone(self.tz)
                     while due <= now:
-                        due += step
+                        local += step  # same clock time, even across daylight saving
+                        due = local.astimezone(timezone.utc)
                     c.execute("UPDATE reminders SET due_at=? WHERE id=?", (due.isoformat(), r["id"]))
                 else:
                     c.execute("UPDATE reminders SET done=1 WHERE id=?", (r["id"],))
